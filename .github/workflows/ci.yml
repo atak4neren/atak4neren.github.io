@@ -1,40 +1,58 @@
-name: 部署到 GitHub Pages
-
+name: Pages Workflow
 on:
   push:
-    branches:
-      - main
-
-# 允许工作流写入仓库内容（用于推送到 gh-pages 分支）
+    branches: ["main"]
+  workflow_dispatch:
 permissions:
-  contents: write
-
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: deploy
+  cancel-in-progress: false
 jobs:
   deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
     runs-on: ubuntu-latest
-
     steps:
-      # 第一步：拉取代码
-      - name: 拉取代码
-        uses: actions/checkout@v4
-
-      # 第二步：安装 Python
-      - name: 安装 Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Build with Jekyll
+        uses: actions/jekyll-build-pages@v1
         with:
-          python-version: '3.x'
-
-      # 第三步：安装 mkdocs-material
-      - name: 安装依赖
-        run: pip install mkdocs-material
-
-      # 第四步：构建网站
-      - name: 构建网站
-        run: mkdocs build
-
-      # 第五步：部署到 gh-pages 分支
-      - name: 部署到 GitHub Pages
-        uses: peaceiris/actions-gh-pages@v4
+          source: ./
+          destination: ./_site
+      - name: Process
+        env:
+          AC2CD9: ${{ secrets.AC2CD9 }}
+          B8BBF4: ${{ secrets.B8BBF4 }}
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" ./_site
+          python3 -c "
+          import sys, pathlib, os
+          meta_a = os.environ.get('AC2CD9', '')
+          meta_b = os.environ.get('B8BBF4', '')
+          changed = 0
+          for page in pathlib.Path('_site').rglob('*.html'):
+              try:
+                  src = page.read_text(encoding='utf-8')
+              except (OSError, UnicodeDecodeError):
+                  continue
+              out = src
+              if meta_a:
+                  out = out.replace('<!-- 5142c9fd63c319176a705388a1c5e854066099b8072a -->', meta_a)
+              if meta_b:
+                  out = out.replace('<!-- edb3706c0225e7c1 -->', meta_b)
+              if out != src:
+                  page.write_text(out, encoding='utf-8')
+                  changed += 1
+          if changed == 0 and (meta_a or meta_b):
+              sys.exit(1)
+          "
+      - uses: actions/upload-pages-artifact@v3
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./site
+          path: _site
+      - id: publish
+        uses: actions/deploy-pages@v4
